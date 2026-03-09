@@ -1,0 +1,35 @@
+# Environment and secrets
+.env
+*.env.local
+
+# Real data directories — never commit contact data
+Unprocessed/
+Enriched/
+
+# Cache
+cache.db
+*.db
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code
+.claude/
