@@ -1,0 +1,47 @@
+# tests/test_email_verifier.py
+from src.enrichers.email_verifier import EmailVerifier
+from src.models import ContactRecord, SourceTier
+from config import Config
+
+def test_email_verifier_name():
+    config = Config.from_env()
+    verifier = EmailVerifier(config=config, cache=None)
+    assert verifier.name == "email_verifier"
+
+def test_email_format_validation_valid():
+    verifier = EmailVerifier(config=Config.from_env(), cache=None)
+    assert verifier._is_valid_format("user@example.com")
+
+def test_email_format_validation_invalid():
+    verifier = EmailVerifier(config=Config.from_env(), cache=None)
+    assert not verifier._is_valid_format("not-an-email")
+    assert not verifier._is_valid_format("")
+    assert not verifier._is_valid_format("@example.com")
+    assert not verifier._is_valid_format("user@")
+
+def test_mx_lookup_real_domain():
+    verifier = EmailVerifier(config=Config.from_env(), cache=None)
+    has_mx = verifier._check_mx("gmail.com")
+    assert has_mx is True
+
+def test_mx_lookup_nonexistent_domain():
+    verifier = EmailVerifier(config=Config.from_env(), cache=None)
+    has_mx = verifier._check_mx("this-domain-does-not-exist.invalid")
+    assert has_mx is False
+
+def test_enrich_with_valid_email():
+    config = Config.from_env()
+    verifier = EmailVerifier(config=config, cache=None)
+    record = ContactRecord(original_data={"Email": "test@gmail.com"}, row_index=0)
+    results = verifier.enrich(record, email_column="Email")
+    assert len(results) >= 1
+    email_result = results[0]
+    assert email_result.field == "email"
+    assert email_result.scores[0].tier == SourceTier.TIER_1
+
+def test_enrich_with_no_email():
+    config = Config.from_env()
+    verifier = EmailVerifier(config=config, cache=None)
+    record = ContactRecord(original_data={"Email": ""}, row_index=0)
+    results = verifier.enrich(record, email_column="Email")
+    assert len(results) == 0
