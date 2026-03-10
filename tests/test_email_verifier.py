@@ -39,6 +39,14 @@ def test_enrich_with_valid_email():
     assert email_result.field == "email"
     assert email_result.scores[0].tier == SourceTier.TIER_1
 
+def test_domain_mx_cache_avoids_duplicate_lookups():
+    config = Config.from_env()
+    verifier = EmailVerifier(config=config, cache=None)
+    verifier._check_mx_cached("gmail.com")
+    result = verifier._check_mx_cached("gmail.com")
+    assert result is True
+    assert "gmail.com" in verifier._domain_mx_cache
+
 def test_enrich_with_no_email():
     config = Config.from_env()
     verifier = EmailVerifier(config=config, cache=None)

@@ -8,6 +8,17 @@ EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$")
 
 
 class EmailVerifier(BaseEnricher):
+    def __init__(self, config, cache=None, **kwargs):
+        super().__init__(config, cache, **kwargs)
+        self._domain_mx_cache: dict[str, bool] = {}
+
+    def _check_mx_cached(self, domain: str) -> bool:
+        if domain in self._domain_mx_cache:
+            return self._domain_mx_cache[domain]
+        result = self._check_mx(domain)
+        self._domain_mx_cache[domain] = result
+        return result
+
     @property
     def name(self) -> str:
         return "email_verifier"
@@ -71,7 +82,7 @@ class EmailVerifier(BaseEnricher):
             return []
 
         domain = email.split("@")[1]
-        has_mx = self._check_mx(domain)
+        has_mx = self._check_mx_cached(domain)
         if has_mx:
             mx_score = 85
             result.add_score(ConfidenceScore(value=mx_score, tier=SourceTier.TIER_1, source="dns_mx"))
