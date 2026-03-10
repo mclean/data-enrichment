@@ -5,15 +5,19 @@ A Python CLI tool for enriching contact and company data from CSV/Excel files us
 ## Features
 
 - **Auto-detects person vs company schemas** from column headers
-- **Email verification** via DNS/MX lookups and Hunter.io
-- **Phone validation** using the `phonenumbers` library
+- **Email verification** via DNS/MX lookups, SMTP RCPT TO, and Hunter.io
+- **Phone validation** using the `phonenumbers` library (E.164 + human-readable formats)
 - **Company website scraping** to discover contact info
 - **Social profile verification** for LinkedIn, Facebook, and Instagram
 - **Email pattern inference** from name + domain
+- **Bio/description email extraction** from free-text fields
 - **Confidence scoring (0--100)** with tiered source weighting
 - **Cross-source corroboration** and automatic conflict detection
-- **SQLite caching** with configurable expiry (default 7 days)
-- **Resume capability** for interrupted runs
+- **Duplicate detection** by email and phone number
+- **Concurrent processing** with configurable thread pool
+- **SQLite caching** with configurable expiry and per-enricher cache clearing
+- **HTML summary reports** with enrichment statistics
+- **Rate limiting** per API with token bucket algorithm
 
 ## Installation
 
@@ -33,7 +37,10 @@ cp .env.example .env
 python enrich.py                                    # Process all files in Unprocessed/
 python enrich.py --file Unprocessed/contacts.csv    # Process a specific file
 python enrich.py --min-confidence 60                # Set confidence threshold
-python enrich.py --clear-cache                      # Clear the lookup cache
+python enrich.py --concurrency 10                   # Set concurrent workers (default 5)
+python enrich.py --clear-cache                      # Clear the entire lookup cache
+python enrich.py --clear-cache-type social_enricher # Clear cache for one enricher
+python enrich.py --cache-path custom.db             # Use a custom cache file
 python enrich.py -v                                 # Verbose/debug logging
 ```
 
@@ -55,7 +62,10 @@ Each output row includes:
 - `*_source` attribution (which enricher produced the value)
 - `review_flags` for values that need human attention
 - `overall_confidence` aggregate score
+- `duplicate_of` if the row matches another by email or phone
 - `enrichment_timestamp` in UTC
+
+After processing, an HTML summary report is generated in the `Enriched/` directory with visual enrichment rate bars and run statistics.
 
 ## Confidence Scoring
 
@@ -63,7 +73,7 @@ Every enriched value carries a confidence score from 0 to 100, determined by the
 
 | Tier | Score Range | Sources |
 |------|------------|---------|
-| Tier 1 | 80--100 | DNS/MX verification, phone validation |
+| Tier 1 | 80--100 | DNS/MX verification, SMTP RCPT TO (95), phone validation |
 | Tier 2 | 60--79 | API responses (Hunter.io), LinkedIn verification |
 | Tier 3 | 40--59 | Web scraping, social inference |
 | Tier 4 | 20--39 | Pattern guesses |
@@ -93,20 +103,23 @@ config.py                  Configuration from environment
 src/
   models.py                ContactRecord, EnrichmentResult, ConfidenceScore
   schema_detector.py       Auto-detect person vs company schema
-  pipeline.py              Orchestrates enrichers in cheap-first order
+  pipeline.py              Orchestrates enrichers with concurrent batch processing
   validator.py             Merges results, applies thresholds, flags conflicts
+  dedup.py                 Duplicate detection by email and phone
+  report.py                HTML summary report generator
   enrichers/
     base.py                BaseEnricher abstract class
-    email_verifier.py      DNS/MX + Hunter.io email verification
-    phone_validator.py     phonenumbers-based phone validation
-    company_enricher.py    Company data enrichment
+    email_verifier.py      DNS/MX + SMTP RCPT TO + Hunter.io email verification
+    phone_validator.py     phonenumbers-based phone validation (E.164 + national)
+    company_enricher.py    Company website scraping for contact info
     social_enricher.py     LinkedIn, Facebook, Instagram verification
-    web_scraper.py         Website scraping for contact info
+    web_scraper.py         Email pattern inference from name + domain
+    bio_email_extractor.py Extract emails from bio/description text
   utils/
-    cache.py               SQLite lookup cache with configurable expiry
+    cache.py               Thread-safe SQLite cache with per-type clearing
     io.py                  CSV/Excel read and write helpers
-    rate_limiter.py        Rate limiting for external requests
-tests/                     pytest test suite
+    rate_limiter.py        Token bucket rate limiting for external requests
+tests/                     82 tests across 19 test files
 ```
 
 The pipeline runs enrichers in **cheap-first order**: free local checks (DNS, phonenumbers) execute before API calls and web scraping. This minimizes API usage and keeps costs at zero when possible.
