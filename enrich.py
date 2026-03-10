@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timezone
 
 import pandas as pd
+from tqdm import tqdm
 
 from config import Config
 from src.schema_detector import SchemaDetector
@@ -42,7 +43,7 @@ def process_file(input_path: str, enriched_dir: str, config: Config, cache_path:
     confidence_sum = 0.0
     review_count = 0
 
-    for idx, row in df.iterrows():
+    for idx, row in tqdm(df.iterrows(), total=total_rows, desc=f"Enriching {os.path.basename(input_path)}", unit="rows"):
         record = ContactRecord(original_data=row.to_dict(), row_index=int(idx))
         enriched_record = pipeline.process_record(record, schema)
 
@@ -66,8 +67,6 @@ def process_file(input_path: str, enriched_dir: str, config: Config, cache_path:
 
         enriched_rows.append(out_row)
 
-        if (int(idx) + 1) % 50 == 0:
-            logger.info(f"  Processed {int(idx) + 1}/{total_rows} rows...")
 
     enriched_df = pd.DataFrame(enriched_rows)
     basename = os.path.splitext(os.path.basename(input_path))[0]
@@ -86,6 +85,7 @@ def process_file(input_path: str, enriched_dir: str, config: Config, cache_path:
         "elapsed_seconds": round(elapsed, 1),
         "output_file": output_path,
     }
+    pipeline.close()
     return run_stats
 
 

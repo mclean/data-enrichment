@@ -13,6 +13,7 @@ from src.enrichers.company_enricher import CompanyEnricher
 from src.enrichers.social_enricher import SocialEnricher
 from src.enrichers.web_scraper import WebScraperEnricher
 from src.enrichers.bio_email_extractor import BioEmailExtractor
+from src.utils.rate_limiter import RateLimiter
 
 logger = logging.getLogger(__name__)
 
