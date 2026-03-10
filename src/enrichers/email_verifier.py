@@ -36,6 +36,35 @@ class EmailVerifier(BaseEnricher):
                 dns.resolver.NoNameservers, dns.exception.Timeout, Exception):
             return False
 
+    def _get_mx_host(self, domain: str) -> str | None:
+        """Get the primary MX host for a domain."""
+        try:
+            import dns.resolver
+            answers = dns.resolver.resolve(domain, "MX")
+            # Sort by preference (lowest = highest priority)
+            mx_records = sorted(answers, key=lambda r: r.preference)
+            if mx_records:
+                return str(mx_records[0].exchange).rstrip(".")
+        except Exception:
+            pass
+        return None
+
+    def _check_smtp(self, email: str, mx_host: str) -> dict | None:
+        """Attempt SMTP RCPT TO verification. Returns result dict or None on failure."""
+        import smtplib
+        try:
+            with smtplib.SMTP(mx_host, 25, timeout=10) as smtp:
+                smtp.helo("verify.local")
+                smtp.mail("verify@verify.local")
+                code, _ = smtp.rcpt(email)
+                return {
+                    "deliverable": code == 250,
+                    "smtp_code": code,
+                }
+        except (smtplib.SMTPException, OSError, TimeoutError) as e:
+            self.logger.debug(f"SMTP check failed for {email} via {mx_host}: {e}")
+            return None
+
     def _check_hunter(self, email: str) -> dict | None:
         if not self.config or not self.config.hunter_api_key:
             return None
@@ -91,6 +120,27 @@ class EmailVerifier(BaseEnricher):
         else:
             result.add_score(ConfidenceScore(value=20, tier=SourceTier.TIER_4, source="dns_mx_fail"))
             self._cache_set(email, {"confidence": 20, "tier": 4, "source": "dns_mx_fail", "valid": False})
+
+        # Tier 1: SMTP RCPT TO verification (if MX passed)
+        if has_mx:
+            mx_host = self._get_mx_host(domain)
+            if mx_host:
+                self._rate_limit()
+                smtp_result = self._check_smtp(email, mx_host)
+                if smtp_result:
+                    if smtp_result["deliverable"]:
+                        result.add_score(ConfidenceScore(
+                            value=95, tier=SourceTier.TIER_1, source="smtp_rcpt_verified"
+                        ))
+                        self._cache_set(email, {
+                            "confidence": 95, "tier": 1,
+                            "source": "smtp_rcpt_verified", "valid": True
+                        })
+                    else:
+                        # SMTP says not deliverable — reduce confidence
+                        result.add_score(ConfidenceScore(
+                            value=30, tier=SourceTier.TIER_4, source="smtp_rcpt_rejected"
+                        ))
 
         hunter_result = self._check_hunter(email)
         if hunter_result:

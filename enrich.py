@@ -44,16 +44,31 @@ def process_file(input_path: str, enriched_dir: str, config: Config, cache_path:
     stats = pipeline.get_stats()
     logger.info(f"Enrichers loaded: {stats['enricher_names']}")
 
+    # Build all records first
+    records = []
+    for idx, row in df.iterrows():
+        records.append(ContactRecord(original_data=row.to_dict(), row_index=int(idx)))
+
+    # Process in concurrent batches
+    max_workers = config.max_concurrency
+    batch_size = max_workers * 2  # Process in chunks for progress tracking
+    enriched_records = []
+
+    with tqdm(total=total_rows, desc=f"Enriching {os.path.basename(input_path)}", unit="rows") as pbar:
+        for i in range(0, len(records), batch_size):
+            batch = records[i:i + batch_size]
+            batch_results = pipeline.process_records_batch(batch, schema, max_workers=max_workers)
+            enriched_records.extend(batch_results)
+            pbar.update(len(batch))
+
+    # Build output rows from enriched records
     enriched_rows = []
     enrichment_counts: dict[str, int] = {}
     confidence_sum = 0.0
     review_count = 0
 
-    for idx, row in tqdm(df.iterrows(), total=total_rows, desc=f"Enriching {os.path.basename(input_path)}", unit="rows"):
-        record = ContactRecord(original_data=row.to_dict(), row_index=int(idx))
-        enriched_record = pipeline.process_record(record, schema)
-
-        out_row = dict(record.original_data)
+    for enriched_record in enriched_records:
+        out_row = dict(enriched_record.original_data)
 
         for field, result in enriched_record.enrichments.items():
             if result.value:
@@ -178,6 +193,11 @@ def main():
             logger.error(f"Failed to process {filepath}: {e}", exc_info=True)
 
     print_summary(all_stats)
+
+    if all_stats:
+        from src.report import generate_html_report
+        report_path = generate_html_report(all_stats, config.enriched_dir)
+        logger.info(f"HTML report: {report_path}")
 
 
 if __name__ == "__main__":

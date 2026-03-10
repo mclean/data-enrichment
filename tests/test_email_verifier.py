@@ -53,3 +53,23 @@ def test_enrich_with_no_email():
     record = ContactRecord(original_data={"Email": ""}, row_index=0)
     results = verifier.enrich(record, email_column="Email")
     assert len(results) == 0
+
+def test_get_mx_host_real_domain():
+    config = Config.from_env()
+    verifier = EmailVerifier(config=config, cache=None)
+    mx_host = verifier._get_mx_host("gmail.com")
+    assert mx_host is not None
+    assert "google" in mx_host.lower() or "gmail" in mx_host.lower()
+
+def test_get_mx_host_invalid_domain():
+    config = Config.from_env()
+    verifier = EmailVerifier(config=config, cache=None)
+    mx_host = verifier._get_mx_host("this-domain-does-not-exist.invalid")
+    assert mx_host is None
+
+def test_check_smtp_returns_none_on_timeout():
+    """SMTP to a non-existent host should return None (timeout/error), not crash."""
+    config = Config.from_env()
+    verifier = EmailVerifier(config=config, cache=None)
+    result = verifier._check_smtp("test@example.com", "nonexistent.invalid")
+    assert result is None

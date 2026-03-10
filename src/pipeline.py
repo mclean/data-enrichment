@@ -1,6 +1,7 @@
 # src/pipeline.py
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from src.models import ContactRecord, EnrichmentResult
 from src.schema_detector import SchemaDetector, SchemaType, DetectedSchema
@@ -99,6 +100,26 @@ class EnrichmentPipeline:
             record.add_enrichment(result)
         record = self.validator.apply_thresholds(record)
         return record
+
+    def process_records_batch(self, records: list[ContactRecord], schema: DetectedSchema,
+                               max_workers: int = 5) -> list[ContactRecord]:
+        """Process multiple records concurrently using thread pool."""
+        results = [None] * len(records)
+
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            future_to_idx = {
+                executor.submit(self.process_record, record, schema): i
+                for i, record in enumerate(records)
+            }
+            for future in as_completed(future_to_idx):
+                idx = future_to_idx[future]
+                try:
+                    results[idx] = future.result()
+                except Exception as e:
+                    logger.error(f"Failed to process record {records[idx].row_index}: {e}")
+                    results[idx] = records[idx]  # Return original on failure
+
+        return results
 
     def close(self) -> None:
         self.cache.close()
