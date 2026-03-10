@@ -17,6 +17,7 @@ class PhoneValidator(BaseEnricher):
             parsed = phonenumbers.parse(phone.strip(), default_region)
             is_valid = phonenumbers.is_valid_number(parsed)
             formatted = phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
+            national = phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.NATIONAL)
             region = geocoder.country_name_for_number(parsed, "en")
             country_code = phonenumbers.region_code_for_number(parsed) or default_region
             phone_carrier = ""
@@ -27,6 +28,7 @@ class PhoneValidator(BaseEnricher):
             return {
                 "valid": is_valid,
                 "formatted": formatted,
+                "national": national,
                 "country_code": country_code,
                 "region": region,
                 "carrier": phone_carrier,
@@ -84,4 +86,11 @@ class PhoneValidator(BaseEnricher):
                 "formatted": validation["formatted"], "carrier": "", "valid": False,
             })
 
-        return [result]
+        results = [result]
+        if validation["valid"] and validation.get("national"):
+            fmt_result = EnrichmentResult(field="phone_formatted", value=validation["national"])
+            fmt_result.add_score(ConfidenceScore(
+                value=confidence, tier=SourceTier.TIER_1, source="phonenumbers_national"
+            ))
+            results.append(fmt_result)
+        return results
