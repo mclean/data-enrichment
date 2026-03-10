@@ -52,6 +52,13 @@ class LookupCache:
         created = datetime.fromisoformat(row[0])
         return (datetime.now(timezone.utc) - created).total_seconds() / 86400
 
+    def clear_by_type(self, lookup_type: str) -> int:
+        cursor = self._conn.execute(
+            "DELETE FROM cache WHERE lookup_type = ?", (lookup_type,)
+        )
+        self._conn.commit()
+        return cursor.rowcount
+
     def clear(self) -> None:
         self._conn.execute("DELETE FROM cache")
         self._conn.commit()

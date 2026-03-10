@@ -51,6 +51,21 @@ def test_cache_clear():
         cache.close()
         os.unlink(db_path)
 
+def test_cache_clear_by_type():
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
+        db_path = f.name
+    try:
+        cache = LookupCache(db_path, expiry_days=7)
+        cache.set("email_mx", "a@example.com", {"valid": True})
+        cache.set("phone", "555-1234", {"valid": True})
+        count = cache.clear_by_type("email_mx")
+        assert count == 1
+        assert cache.get("email_mx", "a@example.com") is None
+        assert cache.get("phone", "555-1234") is not None
+        cache.close()
+    finally:
+        os.unlink(db_path)
+
 def test_cache_age_in_days():
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
         db_path = f.name

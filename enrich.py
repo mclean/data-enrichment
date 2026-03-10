@@ -114,6 +114,7 @@ def main():
     parser.add_argument("--file", type=str, help="Process a specific file (default: all files in Unprocessed/)")
     parser.add_argument("--min-confidence", type=int, help="Minimum confidence threshold (0-100)")
     parser.add_argument("--clear-cache", action="store_true", help="Clear the lookup cache before processing")
+    parser.add_argument("--clear-cache-type", type=str, help="Clear cache for a specific enricher (e.g., social_enricher)")
     parser.add_argument("--cache-path", type=str, default="cache.db", help="Path to cache database")
     parser.add_argument("--verbose", "-v", action="store_true", help="Enable debug logging")
     args = parser.parse_args()
@@ -130,6 +131,13 @@ def main():
         cache = LookupCache(args.cache_path)
         cache.clear()
         logger.info("Cache cleared.")
+
+    if args.clear_cache_type:
+        from src.utils.cache import LookupCache
+        cache = LookupCache(args.cache_path)
+        count = cache.clear_by_type(args.clear_cache_type)
+        logger.info(f"Cleared {count} cache entries for {args.clear_cache_type}")
+        cache.close()
 
     if args.file:
         files = [args.file]
