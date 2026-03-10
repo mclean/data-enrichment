@@ -29,3 +29,10 @@ def test_pipeline_selects_enrichers_for_company():
     enricher_names = pipeline.get_enricher_names_for_schema(SchemaType.COMPANY)
     assert "phone_validator" in enricher_names
     assert "company_enricher" in enricher_names
+
+
+def test_pipeline_company_schema_includes_email_verifier():
+    config = Config.from_env()
+    pipeline = EnrichmentPipeline(config)
+    enricher_names = pipeline.get_enricher_names_for_schema(SchemaType.COMPANY)
+    assert "email_verifier" in enricher_names

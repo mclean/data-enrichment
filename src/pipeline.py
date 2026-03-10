@@ -32,7 +32,7 @@ class EnrichmentPipeline:
 
     def get_enricher_names_for_schema(self, schema_type: SchemaType) -> list[str]:
         person_enrichers = {"email_verifier", "phone_validator", "social_enricher", "web_scraper"}
-        company_enrichers = {"phone_validator", "company_enricher", "social_enricher"}
+        company_enrichers = {"email_verifier", "phone_validator", "company_enricher", "social_enricher"}
         if schema_type == SchemaType.COMPANY:
             applicable = company_enrichers
         else:
