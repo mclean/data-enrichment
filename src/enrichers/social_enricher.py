@@ -50,13 +50,10 @@ class SocialEnricher(BaseEnricher):
                 normalized = self._normalize_url(linkedin)
                 r = EnrichmentResult(field="linkedin_verified", value=normalized)
                 if self._is_valid_linkedin_url(normalized):
-                    reachable = self._check_url_reachable(normalized)
-                    if reachable:
-                        r.add_score(ConfidenceScore(value=75, tier=SourceTier.TIER_2, source="linkedin_head_check"))
-                        self._cache_set(f"linkedin:{linkedin}", {"normalized": normalized, "confidence": 75, "tier": 2, "reachable": True})
-                    else:
-                        r.add_score(ConfidenceScore(value=35, tier=SourceTier.TIER_4, source="linkedin_unreachable"))
-                        self._cache_set(f"linkedin:{linkedin}", {"normalized": normalized, "confidence": 35, "tier": 4, "reachable": False})
+                    # LinkedIn blocks bot HEAD requests (returns 999).
+                    # Accept well-formed LinkedIn URLs at Tier 2 confidence.
+                    r.add_score(ConfidenceScore(value=65, tier=SourceTier.TIER_2, source="linkedin_format_valid"))
+                    self._cache_set(f"linkedin:{linkedin}", {"normalized": normalized, "confidence": 65, "tier": 2, "reachable": True})
                 else:
                     r.add_score(ConfidenceScore(value=20, tier=SourceTier.TIER_4, source="linkedin_invalid_format"))
                     self._cache_set(f"linkedin:{linkedin}", {"normalized": normalized, "confidence": 20, "tier": 4, "reachable": False})

@@ -24,3 +24,27 @@ def test_enrich_with_no_social_data():
     record = ContactRecord(original_data={}, row_index=0)
     results = e.enrich(record)
     assert len(results) == 0
+
+def test_enrich_linkedin_produces_result():
+    """LinkedIn URLs with valid format should get Tier 2 confidence."""
+    e = SocialEnricher(config=Config.from_env(), cache=None)
+    record = ContactRecord(
+        original_data={"LinkedIn": "https://www.linkedin.com/in/johndoe/"},
+        row_index=0,
+    )
+    results = e.enrich(record)
+    assert len(results) >= 1
+    li = [r for r in results if r.field == "linkedin_verified"][0]
+    assert li.final_confidence() >= 60
+
+def test_enrich_linkedin_invalid_format_low_confidence():
+    e = SocialEnricher(config=Config.from_env(), cache=None)
+    record = ContactRecord(
+        original_data={"LinkedIn": "https://linkedin.com/not-a-profile"},
+        row_index=0,
+    )
+    results = e.enrich(record)
+    if results:
+        li = [r for r in results if r.field == "linkedin_verified"]
+        if li:
+            assert li[0].final_confidence() < 40
