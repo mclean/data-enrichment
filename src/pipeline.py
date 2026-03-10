@@ -12,6 +12,7 @@ from src.enrichers.phone_validator import PhoneValidator
 from src.enrichers.company_enricher import CompanyEnricher
 from src.enrichers.social_enricher import SocialEnricher
 from src.enrichers.web_scraper import WebScraperEnricher
+from src.enrichers.bio_email_extractor import BioEmailExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -27,11 +28,12 @@ class EnrichmentPipeline:
             SocialEnricher(config=config, cache=self.cache),
             CompanyEnricher(config=config, cache=self.cache),
             WebScraperEnricher(config=config, cache=self.cache),
+            BioEmailExtractor(config=config, cache=self.cache),
         ]
         self.enrichers = [e for e in self.enrichers if e.is_available()]
 
     def get_enricher_names_for_schema(self, schema_type: SchemaType) -> list[str]:
-        person_enrichers = {"email_verifier", "phone_validator", "social_enricher", "web_scraper"}
+        person_enrichers = {"email_verifier", "phone_validator", "social_enricher", "web_scraper", "bio_email_extractor"}
         company_enrichers = {"email_verifier", "phone_validator", "company_enricher", "social_enricher"}
         if schema_type == SchemaType.COMPANY:
             applicable = company_enrichers
@@ -67,6 +69,11 @@ class EnrichmentPipeline:
                 kwargs["website_col"] = fm["website"]
             if "company_name" in fm:
                 kwargs["company_col"] = fm["company_name"]
+        elif enricher.name == "bio_email_extractor":
+            if "bio" in fm:
+                kwargs["bio_column"] = fm["bio"]
+            if "email" in fm:
+                kwargs["email_column"] = fm["email"]
         return kwargs
 
     def process_record(self, record: ContactRecord, schema: DetectedSchema) -> ContactRecord:
@@ -88,6 +95,9 @@ class EnrichmentPipeline:
             record.add_enrichment(result)
         record = self.validator.apply_thresholds(record)
         return record
+
+    def close(self) -> None:
+        self.cache.close()
 
     def clear_cache(self) -> None:
         self.cache.clear()
