@@ -1,0 +1,164 @@
+"""Data Enrichment Agent — CLI Entry Point"""
+import argparse
+import logging
+import os
+import sys
+import time
+from datetime import datetime, timezone
+
+import pandas as pd
+
+from config import Config
+from src.schema_detector import SchemaDetector
+from src.pipeline import EnrichmentPipeline
+from src.models import ContactRecord
+from src.utils.io import read_input_file, write_enriched_file
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("enrich")
+
+
+def process_file(input_path: str, enriched_dir: str, config: Config, cache_path: str = "cache.db") -> dict:
+    logger.info(f"Processing: {input_path}")
+    start_time = time.time()
+
+    df = read_input_file(input_path)
+    total_rows = len(df)
+    logger.info(f"Loaded {total_rows} rows, {len(df.columns)} columns")
+
+    detector = SchemaDetector()
+    schema = detector.detect(df)
+    logger.info(f"Schema: {schema.schema_type.value} | Mapped fields: {list(schema.field_map.keys())}")
+
+    pipeline = EnrichmentPipeline(config, cache_path=cache_path)
+    stats = pipeline.get_stats()
+    logger.info(f"Enrichers loaded: {stats['enricher_names']}")
+
+    enriched_rows = []
+    enrichment_counts: dict[str, int] = {}
+    confidence_sum = 0.0
+    review_count = 0
+
+    for idx, row in df.iterrows():
+        record = ContactRecord(original_data=row.to_dict(), row_index=int(idx))
+        enriched_record = pipeline.process_record(record, schema)
+
+        out_row = dict(record.original_data)
+
+        for field, result in enriched_record.enrichments.items():
+            if result.value:
+                out_row[f"enriched_{field}"] = result.value
+                out_row[f"{field}_confidence"] = result.final_confidence()
+                out_row[f"{field}_source"] = ", ".join(s.source for s in result.scores)
+                enrichment_counts[field] = enrichment_counts.get(field, 0) + 1
+
+        flags = enriched_record.review_flags()
+        out_row["review_flags"] = "; ".join(flags) if flags else ""
+        out_row["overall_confidence"] = round(enriched_record.overall_confidence(), 1)
+        out_row["enrichment_timestamp"] = datetime.now(timezone.utc).isoformat()
+
+        confidence_sum += enriched_record.overall_confidence()
+        if flags:
+            review_count += 1
+
+        enriched_rows.append(out_row)
+
+        if (int(idx) + 1) % 50 == 0:
+            logger.info(f"  Processed {int(idx) + 1}/{total_rows} rows...")
+
+    enriched_df = pd.DataFrame(enriched_rows)
+    basename = os.path.splitext(os.path.basename(input_path))[0]
+    output_path = os.path.join(enriched_dir, f"{basename}_enriched.csv")
+    write_enriched_file(enriched_df, output_path)
+
+    elapsed = time.time() - start_time
+    avg_confidence = confidence_sum / total_rows if total_rows > 0 else 0
+
+    run_stats = {
+        "file": os.path.basename(input_path),
+        "total_rows": total_rows,
+        "enrichment_rates": {f: f"{(c / total_rows) * 100:.1f}%" for f, c in enrichment_counts.items()},
+        "avg_confidence": round(avg_confidence, 1),
+        "review_flagged": review_count,
+        "elapsed_seconds": round(elapsed, 1),
+        "output_file": output_path,
+    }
+    return run_stats
+
+
+def print_summary(all_stats: list[dict]) -> None:
+    print("\n" + "=" * 60)
+    print("  DATA ENRICHMENT — RUN SUMMARY")
+    print("=" * 60)
+
+    for stats in all_stats:
+        print(f"\n  File: {stats['file']}")
+        print(f"  Rows processed: {stats['total_rows']}")
+        print(f"  Average confidence: {stats['avg_confidence']}")
+        print(f"  Rows flagged for review: {stats['review_flagged']}")
+        print(f"  Processing time: {stats['elapsed_seconds']}s")
+        print(f"  Output: {stats['output_file']}")
+        if stats["enrichment_rates"]:
+            print("  Enrichment rates:")
+            for field, rate in stats["enrichment_rates"].items():
+                print(f"    - {field}: {rate}")
+
+    print("\n" + "=" * 60)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Data Enrichment Agent — Enrich contact and company data from CSV/Excel files.")
+    parser.add_argument("--file", type=str, help="Process a specific file (default: all files in Unprocessed/)")
+    parser.add_argument("--min-confidence", type=int, help="Minimum confidence threshold (0-100)")
+    parser.add_argument("--clear-cache", action="store_true", help="Clear the lookup cache before processing")
+    parser.add_argument("--cache-path", type=str, default="cache.db", help="Path to cache database")
+    parser.add_argument("--verbose", "-v", action="store_true", help="Enable debug logging")
+    args = parser.parse_args()
+
+    if args.verbose:
+        logging.getLogger().setLevel(logging.DEBUG)
+
+    config = Config.from_env()
+    if args.min_confidence is not None:
+        config.min_confidence = args.min_confidence
+
+    if args.clear_cache:
+        from src.utils.cache import LookupCache
+        cache = LookupCache(args.cache_path)
+        cache.clear()
+        logger.info("Cache cleared.")
+
+    if args.file:
+        files = [args.file]
+    else:
+        unprocessed = config.unprocessed_dir
+        if not os.path.isdir(unprocessed):
+            logger.error(f"Unprocessed directory not found: {unprocessed}")
+            sys.exit(1)
+        files = [
+            os.path.join(unprocessed, f)
+            for f in os.listdir(unprocessed)
+            if f.lower().endswith((".csv", ".xlsx", ".xls"))
+        ]
+        if not files:
+            logger.info("No files to process in Unprocessed/")
+            return
+
+    logger.info(f"Files to process: {len(files)}")
+    all_stats = []
+
+    for filepath in sorted(files):
+        try:
+            stats = process_file(filepath, config.enriched_dir, config, args.cache_path)
+            all_stats.append(stats)
+        except Exception as e:
+            logger.error(f"Failed to process {filepath}: {e}", exc_info=True)
+
+    print_summary(all_stats)
+
+
+if __name__ == "__main__":
+    main()
