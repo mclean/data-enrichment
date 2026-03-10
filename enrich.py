@@ -14,6 +14,7 @@ from src.schema_detector import SchemaDetector
 from src.pipeline import EnrichmentPipeline
 from src.models import ContactRecord
 from src.utils.io import read_input_file, write_enriched_file
+from src.dedup import detect_duplicates
 
 logging.basicConfig(
     level=logging.INFO,
@@ -33,6 +34,11 @@ def process_file(input_path: str, enriched_dir: str, config: Config, cache_path:
     detector = SchemaDetector()
     schema = detector.detect(df)
     logger.info(f"Schema: {schema.schema_type.value} | Mapped fields: {list(schema.field_map.keys())}")
+
+    # Detect duplicates before enrichment
+    email_col = schema.field_map.get("email")
+    phone_col = schema.field_map.get("phone")
+    df = detect_duplicates(df, email_col=email_col, phone_col=phone_col)
 
     pipeline = EnrichmentPipeline(config, cache_path=cache_path)
     stats = pipeline.get_stats()
@@ -83,6 +89,7 @@ def process_file(input_path: str, enriched_dir: str, config: Config, cache_path:
         "avg_confidence": round(avg_confidence, 1),
         "review_flagged": review_count,
         "elapsed_seconds": round(elapsed, 1),
+        "duplicates_found": sum(1 for _, r in df.iterrows() if r.get("duplicate_of", "")),
         "output_file": output_path,
     }
     pipeline.close()
@@ -101,6 +108,8 @@ def print_summary(all_stats: list[dict]) -> None:
         print(f"  Rows flagged for review: {stats['review_flagged']}")
         print(f"  Processing time: {stats['elapsed_seconds']}s")
         print(f"  Output: {stats['output_file']}")
+        if stats.get("duplicates_found"):
+            print(f"  Potential duplicates: {stats['duplicates_found']}")
         if stats["enrichment_rates"]:
             print("  Enrichment rates:")
             for field, rate in stats["enrichment_rates"].items():
@@ -116,6 +125,7 @@ def main():
     parser.add_argument("--clear-cache", action="store_true", help="Clear the lookup cache before processing")
     parser.add_argument("--clear-cache-type", type=str, help="Clear cache for a specific enricher (e.g., social_enricher)")
     parser.add_argument("--cache-path", type=str, default="cache.db", help="Path to cache database")
+    parser.add_argument("--concurrency", type=int, help="Number of concurrent workers (default from MAX_CONCURRENCY env)")
     parser.add_argument("--verbose", "-v", action="store_true", help="Enable debug logging")
     args = parser.parse_args()
 
@@ -125,6 +135,8 @@ def main():
     config = Config.from_env()
     if args.min_confidence is not None:
         config.min_confidence = args.min_confidence
+    if args.concurrency is not None:
+        config.max_concurrency = args.concurrency
 
     if args.clear_cache:
         from src.utils.cache import LookupCache
