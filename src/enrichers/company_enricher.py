@@ -19,6 +19,7 @@ class CompanyEnricher(BaseEnricher):
         try:
             if not url.startswith(("http://", "https://")):
                 url = "https://" + url
+            self._rate_limit()
             resp = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0 (compatible; DataEnrichmentBot/1.0)"})
             resp.raise_for_status()
             return resp.text

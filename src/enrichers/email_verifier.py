@@ -41,6 +41,7 @@ class EmailVerifier(BaseEnricher):
             return None
         import requests
         try:
+            self._rate_limit()
             resp = requests.get(
                 "https://api.hunter.io/v2/email-verifier",
                 params={"email": email, "api_key": self.config.hunter_api_key},

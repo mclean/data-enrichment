@@ -25,6 +25,7 @@ class SocialEnricher(BaseEnricher):
 
     def _check_url_reachable(self, url: str) -> bool:
         try:
+            self._rate_limit()
             resp = requests.head(url, timeout=10, allow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (compatible; DataEnrichmentBot/1.0)"})
             return resp.status_code < 400
         except Exception:

@@ -23,11 +23,14 @@ class EnrichmentPipeline:
         self.cache = LookupCache(cache_path, expiry_days=config.cache_expiry_days)
         self.validator = Validator(min_confidence=config.min_confidence)
 
+        http_limiter = RateLimiter(max_calls=10, period_seconds=1.0)
+        hunter_limiter = RateLimiter(max_calls=5, period_seconds=1.0)
+
         self.enrichers: list[BaseEnricher] = [
-            EmailVerifier(config=config, cache=self.cache),
+            EmailVerifier(config=config, cache=self.cache, rate_limiter=hunter_limiter),
             PhoneValidator(config=config, cache=self.cache),
-            SocialEnricher(config=config, cache=self.cache),
-            CompanyEnricher(config=config, cache=self.cache),
+            SocialEnricher(config=config, cache=self.cache, rate_limiter=http_limiter),
+            CompanyEnricher(config=config, cache=self.cache, rate_limiter=http_limiter),
             WebScraperEnricher(config=config, cache=self.cache),
             BioEmailExtractor(config=config, cache=self.cache),
         ]
