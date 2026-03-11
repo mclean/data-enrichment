@@ -97,3 +97,35 @@ def test_cli_output_has_enrichment_summary():
         assert "enrichment_summary" in result.columns
         summary = str(result.iloc[0]["enrichment_summary"])
         assert ":" in summary  # Should have field:score format
+
+
+def test_cli_export_filter_high():
+    """--export-filter high should only include high-confidence rows."""
+    import tempfile, os
+    import pandas as pd
+    from config import Config
+    from enrich import process_file
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        input_path = os.path.join(tmpdir, "test.csv")
+        enriched_dir = os.path.join(tmpdir, "Enriched")
+        os.makedirs(enriched_dir)
+
+        # Create 2 rows: one with valid email (will get high confidence), one empty
+        df = pd.DataFrame({
+            "First Name": ["John", ""],
+            "Last Name": ["Smith", ""],
+            "Email": ["test@gmail.com", ""],
+            "Phone": ["(972) 786-5849", ""],
+        })
+        df.to_csv(input_path, index=False)
+
+        config = Config.from_env()
+        config.min_confidence = 0
+        cache_path = os.path.join(tmpdir, "cache.db")
+        stats = process_file(input_path, enriched_dir, config, cache_path, export_filter="high")
+        result = pd.read_csv(stats["output_file"])
+
+        # All remaining rows should have high confidence
+        for _, row in result.iterrows():
+            assert row["overall_confidence"] >= 70

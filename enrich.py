@@ -23,7 +23,7 @@ logging.basicConfig(
 logger = logging.getLogger("enrich")
 
 
-def process_file(input_path: str, enriched_dir: str, config: Config, cache_path: str = "cache.db") -> dict:
+def process_file(input_path: str, enriched_dir: str, config: Config, cache_path: str = "cache.db", export_filter: str = "all") -> dict:
     logger.info(f"Processing: {input_path}")
     start_time = time.time()
 
@@ -107,6 +107,12 @@ def process_file(input_path: str, enriched_dir: str, config: Config, cache_path:
 
 
     enriched_df = pd.DataFrame(enriched_rows)
+
+    if export_filter == "high":
+        enriched_df = enriched_df[enriched_df["overall_confidence"] >= 70]
+    elif export_filter == "review":
+        enriched_df = enriched_df[enriched_df["review_flags"].astype(str).str.len() > 0]
+
     basename = os.path.splitext(os.path.basename(input_path))[0]
     output_path = os.path.join(enriched_dir, f"{basename}_enriched.csv")
     write_enriched_file(enriched_df, output_path)
@@ -159,6 +165,8 @@ def main():
     parser.add_argument("--cache-path", type=str, default="cache.db", help="Path to cache database")
     parser.add_argument("--concurrency", type=int, help="Number of concurrent workers (default from MAX_CONCURRENCY env)")
     parser.add_argument("--verbose", "-v", action="store_true", help="Enable debug logging")
+    parser.add_argument("--export-filter", type=str, choices=["all", "high", "review"], default="all",
+                        help="Filter output rows: 'high' (confidence>=70), 'review' (has flags), 'all' (default)")
     args = parser.parse_args()
 
     if args.verbose:
@@ -204,7 +212,7 @@ def main():
 
     for filepath in sorted(files):
         try:
-            stats = process_file(filepath, config.enriched_dir, config, args.cache_path)
+            stats = process_file(filepath, config.enriched_dir, config, args.cache_path, export_filter=args.export_filter)
             all_stats.append(stats)
         except Exception as e:
             logger.error(f"Failed to process {filepath}: {e}", exc_info=True)
