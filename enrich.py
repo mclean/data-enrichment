@@ -80,6 +80,16 @@ def process_file(input_path: str, enriched_dir: str, config: Config, cache_path:
         flags = enriched_record.review_flags()
         out_row["review_flags"] = "; ".join(flags) if flags else ""
         out_row["overall_confidence"] = round(enriched_record.overall_confidence(), 1)
+
+        # Confidence tier for easy filtering
+        oc = enriched_record.overall_confidence()
+        if oc >= 70:
+            out_row["confidence_tier"] = "High"
+        elif oc >= 40:
+            out_row["confidence_tier"] = "Medium"
+        else:
+            out_row["confidence_tier"] = "Low"
+
         out_row["enrichment_timestamp"] = datetime.now(timezone.utc).isoformat()
 
         confidence_sum += enriched_record.overall_confidence()

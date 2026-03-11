@@ -37,3 +37,32 @@ def test_cli_processes_csv(tmp_path):
     assert len(result) == 1
     assert "enrichment_timestamp" in result.columns
     assert "overall_confidence" in result.columns
+
+
+def test_cli_output_has_confidence_tier():
+    """Output should include confidence_tier column."""
+    import tempfile, os
+    import pandas as pd
+    from config import Config
+    from enrich import process_file
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        input_path = os.path.join(tmpdir, "test.csv")
+        enriched_dir = os.path.join(tmpdir, "Enriched")
+        os.makedirs(enriched_dir)
+
+        df = pd.DataFrame({
+            "First Name": ["John"],
+            "Last Name": ["Smith"],
+            "Email": ["test@gmail.com"],
+        })
+        df.to_csv(input_path, index=False)
+
+        config = Config.from_env()
+        config.min_confidence = 0
+        cache_path = os.path.join(tmpdir, "cache.db")
+        stats = process_file(input_path, enriched_dir, config, cache_path)
+        result = pd.read_csv(stats["output_file"])
+
+        assert "confidence_tier" in result.columns
+        assert result.iloc[0]["confidence_tier"] in ["High", "Medium", "Low"]
