@@ -11,6 +11,9 @@ PHONE_PATTERN = re.compile(r"[\(]?\d{3}[\)]?[\s.\-]?\d{3}[\s.\-]?\d{4}")
 IGNORE_EMAIL_PATTERNS = {"noreply@", "no-reply@", "mailer-daemon@", "postmaster@", "webmaster@"}
 
 class CompanyEnricher(BaseEnricher):
+    CONTACT_KEYWORDS = ["contact", "about", "reach", "connect", "get-in-touch", "get in touch",
+                         "reach-us", "reach us", "talk-to-us", "talk to us", "support", "help"]
+
     @property
     def name(self) -> str:
         return "company_enricher"
@@ -47,13 +50,24 @@ class CompanyEnricher(BaseEnricher):
 
     def _find_contact_page(self, base_url: str, html: str) -> str | None:
         soup = BeautifulSoup(html, "html.parser")
-        contact_keywords = ["contact", "about", "reach-us", "get-in-touch"]
         for link in soup.find_all("a", href=True):
             href = link["href"].lower()
-            if any(kw in href for kw in contact_keywords):
+            text = link.get_text(strip=True).lower()
+            # Check both href path and link text
+            if any(kw in href for kw in self.CONTACT_KEYWORDS) or any(kw in text for kw in self.CONTACT_KEYWORDS):
                 full_url = href if href.startswith("http") else base_url.rstrip("/") + "/" + href.lstrip("/")
                 return full_url
         return None
+
+    def _get_contact_page_fallbacks(self, base_url: str) -> list[str]:
+        base = base_url.rstrip("/")
+        return [
+            f"{base}/contact",
+            f"{base}/contact-us",
+            f"{base}/about",
+            f"{base}/about-us",
+            f"{base}/connect",
+        ]
 
     def enrich(self, record: ContactRecord, website_column: str = "Website") -> list[EnrichmentResult]:
         website = record.original_data.get(website_column, "").strip()
@@ -86,6 +100,13 @@ class CompanyEnricher(BaseEnricher):
             contact_html = self._fetch_page(contact_url)
             if contact_html:
                 all_html = html + " " + contact_html
+        else:
+            # Try common URL patterns as fallback
+            for fallback_url in self._get_contact_page_fallbacks(website):
+                contact_html = self._fetch_page(fallback_url)
+                if contact_html:
+                    all_html = html + " " + contact_html
+                    break
 
         emails = self._extract_emails_from_html(all_html)
         if emails:
