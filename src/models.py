@@ -86,4 +86,11 @@ class ContactRecord:
         return sum(scores) / len(scores) if scores else 0.0
 
     def review_flags(self) -> list[str]:
-        return [name for name, e in self.enrichments.items() if e.needs_review()]
+        flags = []
+        for name, e in self.enrichments.items():
+            if e.has_conflict:
+                conflict_values = [v for v, _ in e.conflicts]
+                flags.append(f"{name} conflict: sources disagree (got '{e.value}' vs '{', '.join(conflict_values)}')")
+            elif e.final_confidence() < REVIEW_THRESHOLD:
+                flags.append(f"{name}: very low confidence ({e.final_confidence()}) from {', '.join(s.source for s in e.scores)}")
+        return flags
