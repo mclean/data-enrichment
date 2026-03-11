@@ -8,7 +8,7 @@ def test_confidence_score_from_tier1():
     assert score.is_high_confidence()
 
 def test_confidence_score_from_tier4_is_low():
-    score = ConfidenceScore(value=30, tier=SourceTier.TIER_4, source="pattern_guess")
+    score = ConfidenceScore(value=25, tier=SourceTier.TIER_4, source="pattern_guess")
     assert not score.is_high_confidence()
     assert score.needs_review()
 

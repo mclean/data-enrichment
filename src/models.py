@@ -32,7 +32,7 @@ class ConfidenceScore:
         return self.value >= HIGH_CONFIDENCE_THRESHOLD
 
     def needs_review(self) -> bool:
-        return REVIEW_THRESHOLD <= self.value < HIGH_CONFIDENCE_THRESHOLD
+        return self.value < REVIEW_THRESHOLD
 
 @dataclass
 class EnrichmentResult:
@@ -63,8 +63,7 @@ class EnrichmentResult:
         return base
 
     def needs_review(self) -> bool:
-        fc = self.final_confidence()
-        return self.has_conflict or (REVIEW_THRESHOLD <= fc < HIGH_CONFIDENCE_THRESHOLD)
+        return self.has_conflict or self.final_confidence() < REVIEW_THRESHOLD
 
     def above_threshold(self, min_confidence: int = 0) -> bool:
         return self.final_confidence() >= min_confidence
