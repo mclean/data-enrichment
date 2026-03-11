@@ -90,6 +90,13 @@ def process_file(input_path: str, enriched_dir: str, config: Config, cache_path:
         else:
             out_row["confidence_tier"] = "Low"
 
+        # Compact enrichment summary
+        summary_parts = []
+        for field, result in enriched_record.enrichments.items():
+            if result.value:
+                summary_parts.append(f"{field}:{result.final_confidence()}")
+        out_row["enrichment_summary"] = " ".join(summary_parts) if summary_parts else ""
+
         out_row["enrichment_timestamp"] = datetime.now(timezone.utc).isoformat()
 
         confidence_sum += enriched_record.overall_confidence()
